@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Dernier Tribut, jeu de survie à choix inspiré de Hunger Games, jouable dans le navigateur.">
 <title>Dernier Tribut</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -382,7 +383,7 @@ aside{display:grid;gap:18px;min-width:0}
       <div class="pane pane-arene" id="pane-arene"></div>
       <div class="pane pane-journal log"><ol id="log"></ol></div>
       <div class="pane pane-succes" id="pane-succes"></div>
-      <p class="credits">Bruitages : bibliothèques libres de droits CC0 (Kenney, OpenGameArt). Musique : tes propres fichiers, lus depuis ton appareil.</p>
+      <p class="credits">Bruitages : bibliothèques libres de droits CC0 (Kenney, OpenGameArt). Musique : composée pour Dernier Tribut.</p>
     </section>
   </div>
   <nav class="bottomnav" aria-label="Sections">
@@ -579,7 +580,10 @@ const SLOTS=[
  {k:"crumbles",n:"Arène qui se resserre, incendie, finale",kw:["crumbles"]},
  {k:"farewell",n:"Mort d'un allié, défaite",kw:["farewell"]}
 ];
-const MUS={files:{},pool:[],on:true,vol:.45,miss:{}};
+const MUS={files:{},pool:[],on:true,vol:.45,miss:{},local:{}};
+/* Musiques du jeu : fichiers musique/<moment>.mp3 livrés avec le site */
+function probeLocal(){SLOTS.forEach(s=>{try{const a=new Audio();a.preload="metadata";a.onloadedmetadata=()=>{MUS.local[s.k]=true;delete MUS.miss[s.k];musBtn();if($("musbox")&&!$("musbox").hidden)renderMusic()};a.onerror=()=>{MUS.miss[s.k]=1};a.src="musique/"+s.k+".mp3"}catch(e){}})}
+const musCount=()=>SLOTS.filter(s=>MUS.files[s.k]||MUS.local[s.k]).length;
 try{MUS.on=localStorage.getItem("dt-music-on")!=="0";const v=parseFloat(localStorage.getItem("dt-music-vol"));if(v>=0&&v<=1)MUS.vol=v}catch(e){}
 function titleOf(name){let b=name.replace(/\.[^.]+$/,"").replace(/^[0-9a-f]{8}-/i,"");b=b.split(/_-_| - /)[0];return b.replace(/_+/g," ").replace(/[’']/g,"").replace(/^\d+[\s.-]*/,"").toLowerCase().trim()}
 function autoSlot(name){const t=titleOf(name);for(const s of SLOTS)if(s.kw.some(w=>t.includes(w)))return s.k;if(/^(the )?hunger games( theme)?$/.test(t))return "theme";return null}
@@ -588,6 +592,7 @@ async function idbSet(k,v){try{const db=await idb();const st=db.transaction("t",
 async function idbAll(){try{const db=await idb();return await new Promise(res=>{const out={};const rq=db.transaction("t").objectStore("t").openCursor();rq.onsuccess=()=>{const c=rq.result;if(c){out[c.key]=c.value;c.continue()}else res(out)};rq.onerror=()=>res(out)})}catch(e){return {}}}
 function poolAdd(name,blob){let f=MUS.pool.find(x=>x.name===name);if(!f){f={name,blob,url:URL.createObjectURL(blob)};MUS.pool.push(f)}return f}
 function assign(slot,f){if(f){MUS.files[slot]=f;idbSet(slot,{name:f.name,blob:f.blob})}else{delete MUS.files[slot];idbSet(slot,null)}}
+probeLocal();
 idbAll().then(all=>{Object.entries(all).forEach(([k,v])=>{if(v&&v.blob&&SLOTS.some(s=>s.k===k))MUS.files[k]=poolAdd(v.name,v.blob)});musBtn()});
 
 let musEl=null,musSlot=null,musMax=null,S_musWanted=null;
@@ -602,24 +607,24 @@ function music(slot,o={}){
   if(!slot||!MUS.on)return;
   const el=new Audio(src);el.volume=0;
   el.onerror=()=>{MUS.miss[slot]=1;if(musEl===el){musEl=null;musSlot=null}};
-  const pr=el.play();if(pr&&pr.catch)pr.catch(()=>{});
+  const pr=el.play();if(pr&&pr.catch)pr.catch(()=>{if(musEl===el){musEl=null;musSlot=null;musKick=false}});
   fadeVol(el,MUS.vol,1600);musEl=el;musSlot=slot;
   el.onended=()=>{if(musEl===el){musEl=null;musSlot=null}};
   if(o.max)musMax=setTimeout(()=>{if(musEl===el){musEl=null;musSlot=null;fadeVol(el,0,3500,()=>el.pause())}},o.max*1000);
 }
-function musBtn(){const b=$("mus");if(!b)return;const n=Object.keys(MUS.files).length;b.textContent=n?`Musique ${MUS.on?"":"coupée "}· ${n}`:"Musique";b.setAttribute("aria-pressed",MUS.on&&n>0)}
+function musBtn(){const b=$("mus");if(!b)return;const n=musCount();b.textContent=n?`Musique ${MUS.on?"":"coupée "}· ${n}`:"Musique";b.setAttribute("aria-pressed",MUS.on&&n>0)}
 function openMusic(){$("musbox").hidden=false;renderMusic();const c=$("musclose");if(c)c.focus()}
 function closeMusic(){$("musbox").hidden=true;if(MUS.on&&S_musWanted&&!musEl)music(S_musWanted);musBtn()}
 function renderMusic(){
-  const n=Object.keys(MUS.files).length;
+  const n=musCount(),mine=Object.keys(MUS.files).length,loc=Object.keys(MUS.local).length;
   $("musbox").innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mtitle">
     <p class="kicker">Ta musique</p><h2 id="mtitle">Musique du jeu</h2>
-    <p>Ajoute tes propres fichiers audio pour accompagner la partie. Ils sont lus directement depuis ton appareil : rien n'est envoyé ni partagé, et les autres joueurs ne les entendront pas. Ton navigateur s'en souviendra pour les prochaines parties.</p>
+    <p>${loc?`Le jeu a sa propre bande originale : ${loc} morceau${loc>1?"x":""} sur ${SLOTS.length}. `:""}Tu peux aussi choisir tes fichiers audio pour remplacer un morceau. Ils sont lus directement depuis ton appareil, rien n'est envoyé, et ton navigateur s'en souviendra.</p>
     <label class="file-drop" for="musin">Choisir des fichiers audio<span class="note">Plusieurs d'un coup. Les titres reconnus sont placés automatiquement au bon moment du jeu.</span></label>
     <input id="musin" type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav" multiple hidden>
     <div class="musrow"><button class="snd" id="mustog" aria-pressed="${MUS.on}">Musique ${MUS.on?"activée":"coupée"}</button><label for="musvol">Volume</label><input id="musvol" type="range" min="0" max="1" step="0.05" value="${MUS.vol}"><span>${n}/${SLOTS.length} moments</span></div>
-    <div class="slots">${SLOTS.map(s=>`<div class="slot${MUS.files[s.k]?" on":""}"><span>${s.n}</span><select data-s="${s.k}" aria-label="${s.n}"><option value="">— aucune musique —</option>${MUS.pool.map((f,i)=>`<option value="${i}" ${MUS.files[s.k]===f?"selected":""}>${esc(titleOf(f.name))}</option>`).join("")}</select></div>`).join("")}</div>
-    <div class="choices"><button class="choice primary" id="musclose"><span><span class="l">Retour au jeu</span></span></button>${n?`<button class="choice" id="musclear"><span><span class="l">Tout retirer</span><span class="s">Oublier les fichiers enregistrés dans ce navigateur</span></span></button>`:""}</div></div>`;
+    <div class="slots">${SLOTS.map(s=>`<div class="slot${MUS.files[s.k]||MUS.local[s.k]?" on":""}"><span>${s.n}</span><select data-s="${s.k}" aria-label="${s.n}"><option value="">${MUS.local[s.k]?"Musique du jeu":"— aucune musique —"}</option>${MUS.pool.map((f,i)=>`<option value="${i}" ${MUS.files[s.k]===f?"selected":""}>${esc(titleOf(f.name))}</option>`).join("")}</select></div>`).join("")}</div>
+    <div class="choices"><button class="choice primary" id="musclose"><span><span class="l">Retour au jeu</span></span></button>${mine?`<button class="choice" id="musclear"><span><span class="l">Retirer mes fichiers</span><span class="s">Revenir à la musique du jeu</span></span></button>`:""}</div></div>`;
   $("musin").onchange=e=>{let got=0;[...e.target.files].forEach(file=>{const f=poolAdd(file.name,file);const sl=autoSlot(file.name);if(sl){assign(sl,f);got++}});toast(`${got} musique${got>1?"s":""} placée${got>1?"s":""} automatiquement`);renderMusic()};
   $("musbox").querySelectorAll("select").forEach(sel=>sel.onchange=()=>{const k=sel.dataset.s;assign(k,sel.value===""?null:MUS.pool[+sel.value]);if(musSlot===k&&sel.value===""){music(null)}renderMusic()});
   $("mustog").onclick=()=>{MUS.on=!MUS.on;try{localStorage.setItem("dt-music-on",MUS.on?"1":"0")}catch(e){}if(!MUS.on)music(null);renderMusic()};
